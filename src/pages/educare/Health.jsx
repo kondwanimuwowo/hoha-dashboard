@@ -30,6 +30,7 @@ export function Health() {
     const [showCreateForm, setShowCreateForm] = useState(false)
     const [eventToEdit, setEventToEdit] = useState(null)
     const [gradeFilter, setGradeFilter] = useState('all')
+    const [hasUnsavedRecords, setHasUnsavedRecords] = useState(false)
 
     // Data
     const { data: students, isLoading: studentsLoading } = useStudents({ status: 'Active' })
@@ -43,6 +44,15 @@ export function Health() {
     const saveRecords = useSaveDewormingRecords()
 
     const handleCreateEvent = async (data) => {
+        const sameDay = (events || []).find((e) => e.event_date === data.event_date)
+        if (sameDay && !confirm(`A deworming event on ${new Date(data.event_date).toLocaleDateString()} already exists. Open it instead of creating a duplicate?`)) {
+            return
+        }
+        if (sameDay) {
+            setShowCreateForm(false)
+            setSelectedEventId(sameDay.id)
+            return
+        }
         try {
             const event = await createEvent.mutateAsync(data)
             setShowCreateForm(false)
@@ -74,18 +84,26 @@ export function Health() {
         }
     }
 
+    const eventDate = eventDetail?.event_date
     const handleSaveRecords = useCallback(async (records) => {
         try {
             await saveRecords.mutateAsync({
                 eventId: selectedEventId,
-                eventDate: eventDetail.event_date,
+                eventDate,
                 records,
             })
-            toast.success('Records saved successfully')
+            toast.success(`${records.length} record${records.length !== 1 ? 's' : ''} saved`)
         } catch (err) {
             toast.error(err.message || 'Failed to save records')
+            throw err
         }
-    }, [saveRecords, selectedEventId, eventDetail?.event_date])
+    }, [saveRecords, selectedEventId, eventDate])
+
+    const handleBack = () => {
+        if (hasUnsavedRecords && !confirm('You have unsaved records. Leave without saving them?')) return
+        setHasUnsavedRecords(false)
+        setSelectedEventId(null)
+    }
 
     const editDialog = (
         <DewormingEventForm
@@ -97,12 +115,6 @@ export function Health() {
         />
     )
 
-    // Filter records by grade if in recording mode
-    const filteredRecords = eventDetail?.records?.filter((r) => {
-        if (gradeFilter === 'all') return true
-        return r.grade_level === gradeFilter
-    })
-
     // ── Recording Mode ──
     if (selectedEventId) {
         if (eventDetailLoading) return <LoadingSpinner />
@@ -112,7 +124,7 @@ export function Health() {
                 {/* Back button */}
                 <Button
                     variant="ghost"
-                    onClick={() => setSelectedEventId(null)}
+                    onClick={handleBack}
                     className="gap-2"
                 >
                     <ArrowLeft className="h-4 w-4" />
@@ -177,10 +189,12 @@ export function Health() {
 
                 {/* Recording sheet */}
                 <DewormingRecordSheet
-                    records={filteredRecords || []}
+                    records={eventDetail?.records || []}
                     event={eventDetail}
+                    gradeFilter={gradeFilter}
                     onSave={handleSaveRecords}
                     isSaving={saveRecords.isPending}
+                    onDirtyChange={setHasUnsavedRecords}
                 />
 
                 {editDialog}

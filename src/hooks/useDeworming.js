@@ -254,17 +254,20 @@ export function useSaveDewormingRecords() {
     const queryClient = useQueryClient()
 
     return useMutation({
+        // `records` holds only the rows the user changed.
         mutationFn: async ({ eventId, eventDate, records }) => {
-            // Upsert all records
+            if (records.length === 0) return { eventId }
+
+            const now = new Date().toISOString()
             const upsertData = records.map((r) => ({
                 id: r.id,
                 event_id: eventId,
                 child_id: r.child_id,
-                weight_kg: r.weight_kg || null,
-                height_cm: r.height_cm || null,
+                weight_kg: r.weight_kg ?? null,
+                height_cm: r.height_cm ?? null,
                 administered: r.administered,
                 notes: r.notes || null,
-                updated_at: new Date().toISOString(),
+                updated_at: now,
             }))
 
             const { error: upsertError } = await supabase
@@ -273,33 +276,33 @@ export function useSaveDewormingRecords() {
 
             if (upsertError) throw upsertError
 
-            // Sync weight/height/last_deworming_date back to educare_enrollment
-            // for administered children with measurements
-            const toSync = records.filter((r) => r.administered && (r.weight_kg || r.height_cm))
+            // Mirror the newest reading onto educare_enrollment for administered children.
+            const administered = records.filter((r) => r.administered)
+            const withMeasurements = administered.filter((r) => r.weight_kg != null || r.height_cm != null)
+            const withoutMeasurements = administered.filter((r) => r.weight_kg == null && r.height_cm == null)
 
-            for (const record of toSync) {
-                const updates = {}
-                if (record.weight_kg) updates.weight_kg = record.weight_kg
-                if (record.height_cm) updates.height_cm = record.height_cm
-                updates.last_deworming_date = eventDate
-
+            const syncOne = async (record) => {
+                const updates = { last_deworming_date: eventDate }
+                if (record.weight_kg != null) updates.weight_kg = record.weight_kg
+                if (record.height_cm != null) updates.height_cm = record.height_cm
                 const { error } = await supabase
                     .from('educare_enrollment')
                     .update(updates)
                     .eq('child_id', record.child_id)
                     .is('deleted_at', null)
-
                 if (error) throw error
             }
 
-            // Also update last_deworming_date for administered children without measurements
-            const adminOnly = records.filter((r) => r.administered && !r.weight_kg && !r.height_cm)
-            if (adminOnly.length > 0) {
-                const childIds = adminOnly.map((r) => r.child_id)
+            const CHUNK = 10
+            for (let i = 0; i < withMeasurements.length; i += CHUNK) {
+                await Promise.all(withMeasurements.slice(i, i + CHUNK).map(syncOne))
+            }
+
+            if (withoutMeasurements.length > 0) {
                 const { error } = await supabase
                     .from('educare_enrollment')
                     .update({ last_deworming_date: eventDate })
-                    .in('child_id', childIds)
+                    .in('child_id', withoutMeasurements.map((r) => r.child_id))
                     .is('deleted_at', null)
 
                 if (error) throw error
