@@ -1055,7 +1055,6 @@ ON CONFLICT (name) DO NOTHING;
 -- =============================================================================
 -- ROLE-BASED ROW LEVEL SECURITY
 -- =============================================================================
--- Enforce the application roles in Postgres instead of relying on route guards.
 -- Read-Only users retain personal preferences and notification read state.
 
 BEGIN;
