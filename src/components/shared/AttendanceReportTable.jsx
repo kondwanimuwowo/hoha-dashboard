@@ -5,6 +5,30 @@ import { Badge } from '@/components/ui/badge'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { cn } from '@/lib/utils'
 
+function SortableHeader({ sortKey, sort, onToggle, children, align = 'left' }) {
+    const active = sort.key === sortKey
+    return (
+        <th className={cn('p-3 font-medium', align === 'center' ? 'text-center' : 'text-left')}>
+            <button
+                type="button"
+                onClick={() => onToggle(sortKey)}
+                className={cn(
+                    'inline-flex items-center gap-1 hover:text-primary transition-colors',
+                    align === 'center' && 'justify-center',
+                    active && 'text-primary'
+                )}
+            >
+                <span>{children}</span>
+                {active
+                    ? (sort.dir === 'asc'
+                        ? <ArrowUp className="h-3.5 w-3.5" />
+                        : <ArrowDown className="h-3.5 w-3.5" />)
+                    : <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />}
+            </button>
+        </th>
+    )
+}
+
 export function AttendanceReportTable({ data, isLoading, type = 'students' }) {
     // Default sort: alphabetical by name (matches the report's default order)
     const [sort, setSort] = useState({ key: 'name', dir: 'asc' })
@@ -50,30 +74,6 @@ export function AttendanceReportTable({ data, isLoading, type = 'students' }) {
     }
 
     const summary = data.summary
-
-    const SortableHeader = ({ sortKey, children, align = 'left' }) => {
-        const active = sort.key === sortKey
-        return (
-            <th className={cn('p-3 font-medium', align === 'center' ? 'text-center' : 'text-left')}>
-                <button
-                    type="button"
-                    onClick={() => toggleSort(sortKey)}
-                    className={cn(
-                        'inline-flex items-center gap-1 hover:text-primary transition-colors',
-                        align === 'center' && 'justify-center',
-                        active && 'text-primary'
-                    )}
-                >
-                    <span>{children}</span>
-                    {active
-                        ? (sort.dir === 'asc'
-                            ? <ArrowUp className="h-3.5 w-3.5" />
-                            : <ArrowDown className="h-3.5 w-3.5" />)
-                        : <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />}
-                </button>
-            </th>
-        )
-    }
 
     return (
         <div className="space-y-4">
@@ -128,14 +128,14 @@ export function AttendanceReportTable({ data, isLoading, type = 'students' }) {
                         <table className="w-full">
                             <thead>
                                 <tr className="border-b">
-                                    <SortableHeader sortKey="name">Name</SortableHeader>
-                                    <SortableHeader sortKey="group">{type === 'students' ? 'Grade' : 'Stage'}</SortableHeader>
-                                    <SortableHeader sortKey="total" align="center">Total</SortableHeader>
+                                    <SortableHeader sortKey="name" sort={sort} onToggle={toggleSort}>Name</SortableHeader>
+                                    <SortableHeader sortKey="group" sort={sort} onToggle={toggleSort}>{type === 'students' ? 'Grade' : 'Stage'}</SortableHeader>
+                                    <SortableHeader sortKey="total" sort={sort} onToggle={toggleSort} align="center">Total</SortableHeader>
                                     <th className="text-center p-3 font-medium">Present</th>
                                     <th className="text-center p-3 font-medium">Absent</th>
                                     <th className="text-center p-3 font-medium">Excused</th>
                                     {type === 'students' && <th className="text-center p-3 font-medium">Late</th>}
-                                    <SortableHeader sortKey="rate" align="center">Rate</SortableHeader>
+                                    <SortableHeader sortKey="rate" sort={sort} onToggle={toggleSort} align="center">Rate</SortableHeader>
                                 </tr>
                             </thead>
                             <tbody>

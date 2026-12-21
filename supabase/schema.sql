@@ -428,6 +428,19 @@ CREATE TABLE IF NOT EXISTS public.deworming_records (
   UNIQUE(event_id, child_id)
 );
 
+CREATE TABLE IF NOT EXISTS public.person_documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  person_id UUID NOT NULL REFERENCES public.people(id) ON DELETE CASCADE,
+  document_type TEXT NOT NULL DEFAULT 'Other',
+  document_name TEXT NOT NULL,
+  document_url TEXT,
+  file_size BIGINT,
+  mime_type TEXT,
+  notes TEXT,
+  upload_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  uploaded_by UUID REFERENCES auth.users(id)
+);
+
 CREATE TABLE IF NOT EXISTS public.family_members (
   family_group_id UUID NOT NULL,
   person_id UUID NOT NULL REFERENCES public.people(id),
@@ -996,160 +1009,6 @@ LEFT JOIN public.medical_facilities hf ON v.facility_id = hf.id
 LEFT JOIN public.clinicare_visits pv ON v.parent_visit_id = pv.id;
 
 -- =============================================================================
--- ROW LEVEL SECURITY
--- =============================================================================
-
-ALTER TABLE public.people ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.relationships ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.government_schools ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.educare_enrollment ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tuition_schedule ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tuition_attendance ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.legacy_women_enrollment ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.legacy_program_attendance ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.medical_facilities ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.clinicare_visits ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.food_distribution ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.food_recipients ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.emergency_relief_distributions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.emergency_relief_recipients ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.user_preferences ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.case_notes ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.student_documents ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.parent_emergency_contacts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.health_facilities ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.outreach_locations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.community_outreach ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.outreach_participants ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.outreach_expenses ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.school_awards ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.award_recipients ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.award_resource_types ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.award_event_resources ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.notification_reads ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.deworming_events ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.deworming_records ENABLE ROW LEVEL SECURITY;
-
--- Blanket authenticated-access policies
-DO $$ DECLARE t TEXT; BEGIN
-  FOREACH t IN ARRAY ARRAY[
-    'people','relationships','government_schools','educare_enrollment',
-    'tuition_schedule','tuition_attendance','legacy_women_enrollment',
-    'legacy_program_attendance','medical_facilities','clinicare_visits',
-    'food_distribution','food_recipients','emergency_relief_distributions',
-    'emergency_relief_recipients','health_facilities',
-    'parent_emergency_contacts','student_documents'
-  ] LOOP
-    EXECUTE format('DROP POLICY IF EXISTS "Enable all access for authenticated users" ON public.%I', t);
-    EXECUTE format('CREATE POLICY "Enable all access for authenticated users" ON public.%I FOR ALL USING (auth.role() = ''authenticated'')', t);
-  END LOOP;
-END $$;
-
--- people: explicit read/insert/update split kept from migration 001
-DROP POLICY IF EXISTS "Enable read access for authenticated users" ON public.people;
-CREATE POLICY "Enable read access for authenticated users" ON public.people
-  FOR SELECT USING (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Enable insert for authenticated users" ON public.people;
-CREATE POLICY "Enable insert for authenticated users" ON public.people
-  FOR INSERT WITH CHECK (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Enable update for authenticated users" ON public.people;
-CREATE POLICY "Enable update for authenticated users" ON public.people
-  FOR UPDATE USING (auth.role() = 'authenticated');
-
--- user_profiles
-DROP POLICY IF EXISTS "Authenticated users can view all profiles" ON public.user_profiles;
-CREATE POLICY "Authenticated users can view all profiles" ON public.user_profiles
-  FOR SELECT USING (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Admins can update all profiles" ON public.user_profiles;
-CREATE POLICY "Admins can update all profiles" ON public.user_profiles
-  FOR UPDATE USING (EXISTS (SELECT 1 FROM public.user_profiles WHERE id = auth.uid() AND role = 'Admin'));
-
--- user_preferences (own row + admin)
-DROP POLICY IF EXISTS "user_preferences_select_own" ON public.user_preferences;
-CREATE POLICY "user_preferences_select_own" ON public.user_preferences FOR SELECT TO authenticated
-  USING (auth.uid() = user_id OR EXISTS (SELECT 1 FROM public.user_profiles p WHERE p.id = auth.uid() AND p.role = 'Admin'));
-DROP POLICY IF EXISTS "user_preferences_insert_own" ON public.user_preferences;
-CREATE POLICY "user_preferences_insert_own" ON public.user_preferences FOR INSERT TO authenticated
-  WITH CHECK (auth.uid() = user_id OR EXISTS (SELECT 1 FROM public.user_profiles p WHERE p.id = auth.uid() AND p.role = 'Admin'));
-DROP POLICY IF EXISTS "user_preferences_update_own" ON public.user_preferences;
-CREATE POLICY "user_preferences_update_own" ON public.user_preferences FOR UPDATE TO authenticated
-  USING (auth.uid() = user_id OR EXISTS (SELECT 1 FROM public.user_profiles p WHERE p.id = auth.uid() AND p.role = 'Admin'))
-  WITH CHECK (auth.uid() = user_id OR EXISTS (SELECT 1 FROM public.user_profiles p WHERE p.id = auth.uid() AND p.role = 'Admin'));
-
--- case_notes
-DROP POLICY IF EXISTS "Enable read access for authenticated users" ON public.case_notes;
-CREATE POLICY "Enable read access for authenticated users" ON public.case_notes FOR SELECT USING (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Enable insert for authenticated users" ON public.case_notes;
-CREATE POLICY "Enable insert for authenticated users" ON public.case_notes FOR INSERT WITH CHECK (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Enable update for own notes" ON public.case_notes;
-CREATE POLICY "Enable update for own notes" ON public.case_notes FOR UPDATE USING (created_by = auth.uid());
-DROP POLICY IF EXISTS "Enable delete for own notes" ON public.case_notes;
-CREATE POLICY "Enable delete for own notes" ON public.case_notes FOR DELETE USING (created_by = auth.uid());
-
--- student_documents
-DROP POLICY IF EXISTS "Enable read access for authenticated users" ON public.student_documents;
-CREATE POLICY "Enable read access for authenticated users" ON public.student_documents FOR SELECT USING (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Enable insert for authenticated users" ON public.student_documents;
-CREATE POLICY "Enable insert for authenticated users" ON public.student_documents FOR INSERT WITH CHECK (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Enable update for authenticated users" ON public.student_documents;
-CREATE POLICY "Enable update for authenticated users" ON public.student_documents FOR UPDATE USING (auth.role() = 'authenticated');
-DROP POLICY IF EXISTS "Enable delete for authenticated users" ON public.student_documents;
-CREATE POLICY "Enable delete for authenticated users" ON public.student_documents FOR DELETE USING (auth.role() = 'authenticated');
-
--- outreach
-DROP POLICY IF EXISTS "Allow authenticated users to read locations" ON public.outreach_locations;
-CREATE POLICY "Allow authenticated users to read locations" ON public.outreach_locations FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "Allow authenticated users to add custom locations" ON public.outreach_locations;
-CREATE POLICY "Allow authenticated users to add custom locations" ON public.outreach_locations FOR INSERT TO authenticated WITH CHECK (is_custom = true);
-
-DROP POLICY IF EXISTS "Allow authenticated users to read outreach events" ON public.community_outreach;
-CREATE POLICY "Allow authenticated users to read outreach events" ON public.community_outreach FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "Allow authenticated users to create outreach events" ON public.community_outreach;
-CREATE POLICY "Allow authenticated users to create outreach events" ON public.community_outreach FOR INSERT TO authenticated WITH CHECK (true);
-DROP POLICY IF EXISTS "Allow users to update their own outreach events" ON public.community_outreach;
-CREATE POLICY "Allow users to update their own outreach events" ON public.community_outreach FOR UPDATE TO authenticated USING (created_by = auth.uid());
-DROP POLICY IF EXISTS "Allow users to delete their own outreach events" ON public.community_outreach;
-CREATE POLICY "Allow users to delete their own outreach events" ON public.community_outreach FOR DELETE TO authenticated USING (created_by = auth.uid());
-
-DROP POLICY IF EXISTS "Allow authenticated users to read participants" ON public.outreach_participants;
-CREATE POLICY "Allow authenticated users to read participants" ON public.outreach_participants FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "Allow authenticated users to manage participants" ON public.outreach_participants;
-CREATE POLICY "Allow authenticated users to manage participants" ON public.outreach_participants FOR ALL TO authenticated USING (true);
-
-DROP POLICY IF EXISTS "Allow authenticated users to read expenses" ON public.outreach_expenses;
-CREATE POLICY "Allow authenticated users to read expenses" ON public.outreach_expenses FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "Allow authenticated users to manage expenses" ON public.outreach_expenses;
-CREATE POLICY "Allow authenticated users to manage expenses" ON public.outreach_expenses FOR ALL TO authenticated USING (true);
-
--- school_awards
-DROP POLICY IF EXISTS "Allow authenticated users to read awards" ON public.school_awards;
-CREATE POLICY "Allow authenticated users to read awards" ON public.school_awards FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "Allow authenticated users to create awards" ON public.school_awards;
-CREATE POLICY "Allow authenticated users to create awards" ON public.school_awards FOR INSERT TO authenticated WITH CHECK (true);
-DROP POLICY IF EXISTS "Allow users to update awards they created" ON public.school_awards;
-CREATE POLICY "Allow users to update awards they created" ON public.school_awards FOR UPDATE TO authenticated USING (created_by = auth.uid());
-DROP POLICY IF EXISTS "Allow users to delete awards they created" ON public.school_awards;
-CREATE POLICY "Allow users to delete awards they created" ON public.school_awards FOR DELETE TO authenticated USING (created_by = auth.uid());
-
-DROP POLICY IF EXISTS "Allow authenticated users to read recipients" ON public.award_recipients;
-CREATE POLICY "Allow authenticated users to read recipients" ON public.award_recipients FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "Allow authenticated users to manage recipients" ON public.award_recipients;
-CREATE POLICY "Allow authenticated users to manage recipients" ON public.award_recipients FOR ALL TO authenticated USING (true);
-
--- award_resource_types, award_event_resources, deworming_events, deworming_records
-DO $$ DECLARE t TEXT; BEGIN
-  FOREACH t IN ARRAY ARRAY['award_resource_types','award_event_resources','deworming_events','deworming_records'] LOOP
-    EXECUTE format('DROP POLICY IF EXISTS "auth_all" ON public.%I', t);
-    EXECUTE format('CREATE POLICY "auth_all" ON public.%I FOR ALL TO authenticated USING (true) WITH CHECK (true)', t);
-  END LOOP;
-END $$;
-
--- notification_reads (own row only)
-DROP POLICY IF EXISTS "Users manage own reads" ON public.notification_reads;
-CREATE POLICY "Users manage own reads" ON public.notification_reads FOR ALL USING (auth.uid() = user_id);
-
--- =============================================================================
 -- GRANTS
 -- =============================================================================
 
@@ -1193,4 +1052,407 @@ INSERT INTO public.award_resource_types (name, sort_order) VALUES
   ('Books', 1), ('Pencils', 2), ('Shoes', 3)
 ON CONFLICT (name) DO NOTHING;
 
+-- =============================================================================
+-- ROLE-BASED ROW LEVEL SECURITY
+-- =============================================================================
+-- Read-Only users retain personal preferences and notification read state.
+
+BEGIN;
+
+-- The profile lookup runs as its owner to avoid recursive user_profiles RLS checks.
+-- Inactive profiles and unknown role values receive no application access.
+CREATE OR REPLACE FUNCTION public.hoha_current_user_role()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT up.role
+  FROM public.user_profiles AS up
+  WHERE up.id = (SELECT auth.uid())
+    AND up.is_active = true
+$$;
+
+CREATE OR REPLACE FUNCTION public.hoha_can_read()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(
+    public.hoha_current_user_role() = ANY (
+      ARRAY['Admin', 'Program Manager', 'Data Entry', 'Read-Only']::text[]
+    ),
+    false
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION public.hoha_can_edit()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(
+    public.hoha_current_user_role() = ANY (
+      ARRAY['Admin', 'Program Manager', 'Data Entry']::text[]
+    ),
+    false
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION public.hoha_is_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(public.hoha_current_user_role() = 'Admin', false)
+$$;
+
+REVOKE ALL ON FUNCTION public.hoha_current_user_role() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hoha_can_read() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hoha_can_edit() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hoha_is_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.hoha_current_user_role() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hoha_can_read() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hoha_can_edit() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hoha_is_admin() TO authenticated;
+
+-- Remove every old policy on application tables so no permissive policy remains
+-- to bypass the new role checks through PostgreSQL's permissive-policy OR rules.
+DO $$
+DECLARE
+  target_table text;
+  existing_policy record;
+BEGIN
+  FOREACH target_table IN ARRAY ARRAY[
+    'people',
+    'relationships',
+    'government_schools',
+    'educare_enrollment',
+    'tuition_schedule',
+    'tuition_attendance',
+    'legacy_women_enrollment',
+    'legacy_program_attendance',
+    'clinicare_visits',
+    'food_distribution',
+    'food_recipients',
+    'user_profiles',
+    'medical_facilities',
+    'emergency_relief_distributions',
+    'emergency_relief_recipients',
+    'case_notes',
+    'student_documents',
+    'parent_emergency_contacts',
+    'health_facilities',
+    'user_preferences',
+    'outreach_locations',
+    'community_outreach',
+    'outreach_participants',
+    'outreach_expenses',
+    'school_awards',
+    'award_recipients',
+    'notification_reads',
+    'award_resource_types',
+    'award_event_resources',
+    'deworming_events',
+    'deworming_records',
+    'person_documents',
+    'family_members'
+  ] LOOP
+    -- Some setups expose family_members as a view instead of a table.
+    IF target_table = 'family_members'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_class AS c
+        JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'family_members'
+          AND c.relkind IN ('r', 'p')
+      ) THEN
+      CONTINUE;
+    END IF;
+
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', target_table);
+
+    FOR existing_policy IN
+      SELECT p.policyname
+      FROM pg_policies AS p
+      WHERE p.schemaname = 'public'
+        AND p.tablename = target_table
+    LOOP
+      EXECUTE format(
+        'DROP POLICY %I ON public.%I',
+        existing_policy.policyname,
+        target_table
+      );
+    END LOOP;
+  END LOOP;
+END $$;
+
+-- Tables where Admin, Program Manager, and Data Entry users can manage records.
+DO $$
+DECLARE
+  target_table text;
+BEGIN
+  FOREACH target_table IN ARRAY ARRAY[
+    'relationships',
+    'government_schools',
+    'educare_enrollment',
+    'tuition_schedule',
+    'tuition_attendance',
+    'legacy_women_enrollment',
+    'legacy_program_attendance',
+    'clinicare_visits',
+    'food_recipients',
+    'medical_facilities',
+    'emergency_relief_recipients',
+    'student_documents',
+    'outreach_participants',
+    'outreach_expenses',
+    'award_recipients',
+    'award_resource_types',
+    'award_event_resources',
+    'deworming_events',
+    'deworming_records',
+    'family_members'
+  ] LOOP
+    -- Some setups expose family_members as a view instead of a table.
+    IF target_table = 'family_members'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_class AS c
+        JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'family_members'
+          AND c.relkind IN ('r', 'p')
+      ) THEN
+      CONTINUE;
+    END IF;
+
+    EXECUTE format(
+      'CREATE POLICY hoha_read ON public.%I FOR SELECT TO authenticated
+       USING ((SELECT public.hoha_can_read()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_insert ON public.%I FOR INSERT TO authenticated
+       WITH CHECK ((SELECT public.hoha_can_edit()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_update ON public.%I FOR UPDATE TO authenticated
+       USING ((SELECT public.hoha_can_edit()))
+       WITH CHECK ((SELECT public.hoha_can_edit()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_delete ON public.%I FOR DELETE TO authenticated
+       USING ((SELECT public.hoha_can_edit()))',
+      target_table
+    );
+  END LOOP;
+
+  -- These tables never exposed direct deletion in their earlier focused policies.
+  FOREACH target_table IN ARRAY ARRAY[
+    'people',
+    'health_facilities',
+    'parent_emergency_contacts'
+  ] LOOP
+    EXECUTE format(
+      'CREATE POLICY hoha_read ON public.%I FOR SELECT TO authenticated
+       USING ((SELECT public.hoha_can_read()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_insert ON public.%I FOR INSERT TO authenticated
+       WITH CHECK ((SELECT public.hoha_can_edit()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_update ON public.%I FOR UPDATE TO authenticated
+       USING ((SELECT public.hoha_can_edit()))
+       WITH CHECK ((SELECT public.hoha_can_edit()))',
+      target_table
+    );
+  END LOOP;
+
+  -- The UI allows record creation by staff, but reserves edits and deletes for Admins.
+  FOREACH target_table IN ARRAY ARRAY[
+    'food_distribution',
+    'emergency_relief_distributions'
+  ] LOOP
+    EXECUTE format(
+      'CREATE POLICY hoha_read ON public.%I FOR SELECT TO authenticated
+       USING ((SELECT public.hoha_can_read()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_insert ON public.%I FOR INSERT TO authenticated
+       WITH CHECK ((SELECT public.hoha_can_edit()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_admin_update ON public.%I FOR UPDATE TO authenticated
+       USING ((SELECT public.hoha_is_admin()))
+       WITH CHECK ((SELECT public.hoha_is_admin()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_admin_delete ON public.%I FOR DELETE TO authenticated
+       USING ((SELECT public.hoha_is_admin()))',
+      target_table
+    );
+  END LOOP;
+
+  -- Preserve the existing ownership restrictions while adding the role check.
+  FOREACH target_table IN ARRAY ARRAY[
+    'case_notes',
+    'community_outreach',
+    'school_awards'
+  ] LOOP
+    EXECUTE format(
+      'CREATE POLICY hoha_read ON public.%I FOR SELECT TO authenticated
+       USING ((SELECT public.hoha_can_read()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_insert ON public.%I FOR INSERT TO authenticated
+       WITH CHECK ((SELECT public.hoha_can_edit()))',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_update_own ON public.%I FOR UPDATE TO authenticated
+       USING (
+         created_by = (SELECT auth.uid())
+         AND (SELECT public.hoha_can_edit())
+       )
+       WITH CHECK (
+         created_by = (SELECT auth.uid())
+         AND (SELECT public.hoha_can_edit())
+       )',
+      target_table
+    );
+    EXECUTE format(
+      'CREATE POLICY hoha_delete_own ON public.%I FOR DELETE TO authenticated
+       USING (
+         created_by = (SELECT auth.uid())
+         AND (SELECT public.hoha_can_edit())
+       )',
+      target_table
+    );
+  END LOOP;
+END $$;
+
+CREATE POLICY hoha_read ON public.outreach_locations
+  FOR SELECT TO authenticated
+  USING ((SELECT public.hoha_can_read()));
+CREATE POLICY hoha_insert_custom ON public.outreach_locations
+  FOR INSERT TO authenticated
+  WITH CHECK (is_custom = true AND (SELECT public.hoha_can_edit()));
+
+CREATE POLICY hoha_read ON public.person_documents
+  FOR SELECT TO authenticated
+  USING ((SELECT public.hoha_can_read()));
+CREATE POLICY hoha_insert ON public.person_documents
+  FOR INSERT TO authenticated
+  WITH CHECK ((SELECT public.hoha_can_edit()));
+CREATE POLICY hoha_delete_own_or_admin ON public.person_documents
+  FOR DELETE TO authenticated
+  USING (
+    (SELECT public.hoha_is_admin())
+    OR (
+      uploaded_by = (SELECT auth.uid())
+      AND (SELECT public.hoha_can_edit())
+    )
+  );
+
+-- Profile reads still support creator names. Only Admins can write profiles.
+CREATE POLICY hoha_read_profiles ON public.user_profiles
+  FOR SELECT TO authenticated
+  USING ((SELECT public.hoha_can_read()));
+CREATE POLICY hoha_admin_insert_profile ON public.user_profiles
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    (SELECT public.hoha_is_admin())
+    AND role = ANY (ARRAY['Admin', 'Program Manager', 'Data Entry', 'Read-Only']::text[])
+  );
+CREATE POLICY hoha_admin_update_profile ON public.user_profiles
+  FOR UPDATE TO authenticated
+  USING ((SELECT public.hoha_is_admin()))
+  WITH CHECK (
+    (SELECT public.hoha_is_admin())
+    AND role = ANY (ARRAY['Admin', 'Program Manager', 'Data Entry', 'Read-Only']::text[])
+  );
+CREATE POLICY hoha_admin_delete_profile ON public.user_profiles
+  FOR DELETE TO authenticated
+  USING ((SELECT public.hoha_is_admin()));
+
+-- Personal UI state is not program data and remains writable by its owner.
+CREATE POLICY hoha_own_preference_select ON public.user_preferences
+  FOR SELECT TO authenticated
+  USING (
+    ((SELECT public.hoha_can_read()) AND user_id = (SELECT auth.uid()))
+    OR (SELECT public.hoha_is_admin())
+  );
+CREATE POLICY hoha_own_preference_insert ON public.user_preferences
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    ((SELECT public.hoha_can_read()) AND user_id = (SELECT auth.uid()))
+    OR (SELECT public.hoha_is_admin())
+  );
+CREATE POLICY hoha_own_preference_update ON public.user_preferences
+  FOR UPDATE TO authenticated
+  USING (
+    ((SELECT public.hoha_can_read()) AND user_id = (SELECT auth.uid()))
+    OR (SELECT public.hoha_is_admin())
+  )
+  WITH CHECK (
+    ((SELECT public.hoha_can_read()) AND user_id = (SELECT auth.uid()))
+    OR (SELECT public.hoha_is_admin())
+  );
+
+CREATE POLICY hoha_own_notification_reads ON public.notification_reads
+  FOR ALL TO authenticated
+  USING ((SELECT public.hoha_can_read()) AND user_id = (SELECT auth.uid()))
+  WITH CHECK ((SELECT public.hoha_can_read()) AND user_id = (SELECT auth.uid()));
+
+-- Public object reads are unchanged. Writes now require a role that can edit data.
+DROP POLICY IF EXISTS "Authenticated Uploads" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated Updates" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated Deletes" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated Upload for Photos" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated Upload for Student Documents" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated Delete for Student Documents" ON storage.objects;
+
+DROP POLICY IF EXISTS hoha_photo_insert ON storage.objects;
+DROP POLICY IF EXISTS hoha_photo_update ON storage.objects;
+DROP POLICY IF EXISTS hoha_photo_delete ON storage.objects;
+DROP POLICY IF EXISTS hoha_student_document_insert ON storage.objects;
+DROP POLICY IF EXISTS hoha_student_document_delete ON storage.objects;
+
+CREATE POLICY hoha_photo_insert ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'photos' AND (SELECT public.hoha_can_edit()));
+CREATE POLICY hoha_photo_update ON storage.objects
+  FOR UPDATE TO authenticated
+  USING (bucket_id = 'photos' AND (SELECT public.hoha_can_edit()))
+  WITH CHECK (bucket_id = 'photos' AND (SELECT public.hoha_can_edit()));
+CREATE POLICY hoha_photo_delete ON storage.objects
+  FOR DELETE TO authenticated
+  USING (bucket_id = 'photos' AND (SELECT public.hoha_can_edit()));
+CREATE POLICY hoha_student_document_insert ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'student-documents' AND (SELECT public.hoha_can_edit()));
+CREATE POLICY hoha_student_document_delete ON storage.objects
+  FOR DELETE TO authenticated
+  USING (bucket_id = 'student-documents' AND (SELECT public.hoha_can_edit()));
+
 NOTIFY pgrst, 'reload config';
+
+COMMIT;
